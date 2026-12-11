@@ -1,0 +1,6 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {units,blocks}=require('../public/catalog.js')
+test('at least 1000 distinct executable conversion blocks',()=>{assert.ok(units.length>=1000);assert.equal(new Set(units.map(x=>x.id)).size,units.length);for(const u of units){assert.ok(Number.isFinite(u.factor)&&u.factor>0);const inv=units.find(x=>x.group===u.group&&x.from===u.to&&x.to===u.from);assert.ok(Math.abs(u.factor*inv.factor-1)<1e-10)}})
+test('known conversions',()=>{assert.equal(units.find(x=>x.id==='convert_Length_km_to_m').factor,1000);assert.equal(units.find(x=>x.id==='convert_Data_KiB_to_byte').factor,1024)})
+test('unique core block types',()=>assert.equal(new Set(blocks.map(b=>b.type)).size,blocks.length))

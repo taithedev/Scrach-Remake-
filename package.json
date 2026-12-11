@@ -1,0 +1,20 @@
+{
+  "name": "scrach-remake",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "blockly": "11.2.0",
+    "express": "^4.21.2",
+    "@neondatabase/serverless": "^1.0.0",
+    "helmet": "^8.0.0",
+    "express-rate-limit": "^7.5.0",
+    "dotenv": "^16.4.7"
+  }
+}
