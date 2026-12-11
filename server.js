@@ -37,7 +37,7 @@ async function session(res,id){
 async function account(req){
  const token=cookie(req)
  if(!/^[a-f0-9]{64}$/.test(token))return null
- const [a]=await sql`SELECT a.id,a.username FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=${hash(token)} AND s.expires_at>now()`
+ const [a]=await sql`SELECT a.id,a.username,a.theme FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=${hash(token)} AND s.expires_at>now()`
  return a||null
 }
 const auth=route(async(req,res,next)=>{req.account=await account(req);if(!req.account)return res.status(401).json({error:'Sign in first'});next()})
@@ -67,10 +67,10 @@ app.post('/api/login',authLimit,route(async(req,res)=>{
 app.get('/api/me',auth,(req,res)=>res.json(req.account))
 app.post('/api/logout',route(async(req,res)=>{const token=cookie(req);if(token)await sql`DELETE FROM sessions WHERE token_hash=${hash(token)}`;res.clearCookie('scratch_session',{httpOnly:true,secure:production,sameSite:'strict',path:'/'});res.json({ok:true})}))
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-app.get('/api/projects',auth,route(async(req,res)=>{res.json(await sql`SELECT id,title,updated_at FROM projects WHERE account_id=${req.account.id} ORDER BY updated_at DESC LIMIT 100`)}))
+app.get('/api/projects',auth,route(async(req,res)=>{res.json(await sql`SELECT id,title,description,favorite,updated_at FROM projects WHERE account_id=${req.account.id} ORDER BY updated_at DESC LIMIT 100`)}))
 app.get('/api/projects/:id',auth,route(async(req,res)=>{
  if(!uuid.test(req.params.id))return res.sendStatus(400)
- const [p]=await sql`SELECT id,title,data FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id}`
+ const [p]=await sql`SELECT id,title,description,favorite,data FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id}`
  if(!p)return res.status(404).json({error:'Project not found'});res.json(p)
 }))
 app.post('/api/projects',auth,route(async(req,res)=>{
@@ -81,5 +81,71 @@ app.post('/api/projects',auth,route(async(req,res)=>{
  if(!p)return res.status(id?404:409).json({error:id?'Project not found':'Project limit reached'});res.json(p)
 }))
 app.delete('/api/projects/:id',auth,route(async(req,res)=>{if(!uuid.test(req.params.id))return res.sendStatus(400);const [p]=await sql`DELETE FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id} RETURNING id`;if(!p)return res.sendStatus(404);res.json({ok:true})}))
+
+app.patch('/api/preferences',auth,route(async(req,res)=>{
+ const {theme}=req.body||{}
+ if(!['midnight','light','oled','ocean','violet','forest'].includes(theme))return res.status(400).json({error:'Unknown theme'})
+ await sql`UPDATE accounts SET theme=${theme} WHERE id=${req.account.id}`
+ res.json({theme})
+}))
+app.patch('/api/projects/:id',auth,route(async(req,res)=>{
+ const {title,description,favorite}=req.body||{}
+ if(!uuid.test(req.params.id)||typeof title!=='string'||!title.trim()||title.length>100||typeof description!=='string'||description.length>500||typeof favorite!=='boolean')return res.status(400).json({error:'Invalid details'})
+ const [p]=await sql`UPDATE projects SET title=${title.trim()},description=${description},favorite=${favorite},updated_at=now() WHERE id=${req.params.id} AND account_id=${req.account.id} RETURNING id,title,description,favorite,updated_at`
+ if(!p)return res.status(404).json({error:'Project not found'})
+ res.json(p)
+}))
+app.post('/api/projects/:id/duplicate',auth,route(async(req,res)=>{
+ if(!uuid.test(req.params.id))return res.status(400).json({error:'Invalid project'})
+ const [p]=await sql`INSERT INTO projects(account_id,title,data,description) SELECT account_id,left(title,93)||' (copy)',data,description FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id} AND (SELECT count(*) FROM projects WHERE account_id=${req.account.id})<100 RETURNING id,title`
+ if(!p)return res.status(409).json({error:'Project unavailable or storage limit reached'})
+ res.json(p)
+}))
+app.get('/api/studios',auth,route(async(req,res)=>{
+ res.json(await sql`SELECT s.id,s.title,s.description,s.created_at,count(sp.project_id)::int AS project_count FROM studios s LEFT JOIN studio_projects sp ON sp.studio_id=s.id WHERE s.account_id=${req.account.id} GROUP BY s.id ORDER BY s.created_at DESC LIMIT 100`)
+}))
+const validStudio=(t,d)=>typeof t==='string'&&t.trim().length>0&&t.length<=80&&typeof d==='string'&&d.length<=500
+app.post('/api/studios',auth,route(async(req,res)=>{
+ const {title,description=''}=req.body||{}
+ if(!validStudio(title,description))return res.status(400).json({error:'Invalid studio details'})
+ const [s]=await sql`INSERT INTO studios(account_id,title,description) SELECT ${req.account.id},${title.trim()},${description} WHERE (SELECT count(*) FROM studios WHERE account_id=${req.account.id})<50 RETURNING id,title,description`
+ if(!s)return res.status(409).json({error:'Studio limit reached'})
+ res.status(201).json(s)
+}))
+app.get('/api/studios/:id',auth,route(async(req,res)=>{
+ if(!uuid.test(req.params.id))return res.status(400).json({error:'Invalid studio'})
+ const [s]=await sql`SELECT id,title,description FROM studios WHERE id=${req.params.id} AND account_id=${req.account.id}`
+ if(!s)return res.status(404).json({error:'Studio not found'})
+ const projects=await sql`SELECT p.id,p.title,p.description,p.favorite,p.updated_at FROM studio_projects sp JOIN projects p ON p.id=sp.project_id AND p.account_id=sp.account_id WHERE sp.studio_id=${s.id} AND sp.account_id=${req.account.id} ORDER BY sp.added_at DESC`
+ res.json({...s,projects})
+}))
+app.patch('/api/studios/:id',auth,route(async(req,res)=>{
+ const {title,description}=req.body||{}
+ if(!uuid.test(req.params.id)||!validStudio(title,description))return res.status(400).json({error:'Invalid studio details'})
+ const [s]=await sql`UPDATE studios SET title=${title.trim()},description=${description} WHERE id=${req.params.id} AND account_id=${req.account.id} RETURNING id,title,description`
+ if(!s)return res.status(404).json({error:'Studio not found'})
+ res.json(s)
+}))
+app.post('/api/studios/:id/projects',auth,route(async(req,res)=>{
+ const {projectId}=req.body||{}
+ if(!uuid.test(req.params.id)||typeof projectId!=='string'||!uuid.test(projectId))return res.status(400).json({error:'Invalid IDs'})
+ const [s]=await sql`SELECT id FROM studios WHERE id=${req.params.id} AND account_id=${req.account.id}`
+ const [p]=await sql`SELECT id FROM projects WHERE id=${projectId} AND account_id=${req.account.id}`
+ if(!s||!p)return res.status(404).json({error:'Studio or project not found'})
+ await sql`INSERT INTO studio_projects(studio_id,project_id,account_id) VALUES (${s.id},${p.id},${req.account.id}) ON CONFLICT DO NOTHING`
+ res.json({ok:true})
+}))
+app.delete('/api/studios/:id/projects/:projectId',auth,route(async(req,res)=>{
+ if(!uuid.test(req.params.id)||!uuid.test(req.params.projectId))return res.status(400).json({error:'Invalid IDs'})
+ await sql`DELETE FROM studio_projects WHERE studio_id=${req.params.id} AND project_id=${req.params.projectId} AND account_id=${req.account.id}`
+ res.json({ok:true})
+}))
+app.delete('/api/studios/:id',auth,route(async(req,res)=>{
+ if(!uuid.test(req.params.id))return res.status(400).json({error:'Invalid studio'})
+ const [s]=await sql`DELETE FROM studios WHERE id=${req.params.id} AND account_id=${req.account.id} RETURNING id`
+ if(!s)return res.status(404).json({error:'Studio not found'})
+ res.json({ok:true})
+}))
+
 app.use((err,req,res,next)=>{console.error(err.code||err.name);res.status(err.status===413?413:500).json({error:'Request failed'})})
 app.listen(process.env.PORT||3000,()=>console.log('Scrach Remake is running'))

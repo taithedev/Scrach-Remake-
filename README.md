@@ -1,9 +1,12 @@
-# Scrach Studio
+# Scrach Studio V2
 
-Independent Scratch-inspired editor powered by Blockly, not an official Scratch product. 59 core blocks and 1238 directional unit conversion blocks (1297 total). Conversion pairs are distinct blocks, not 1000 unrelated programming mechanics.
+Independent Scratch-inspired Blockly editor. 118 core blocks, 1910 directional conversion blocks, 2028 total. The count includes conversion pairs, not 2028 unrelated programming mechanics.
+
+## Features
+Six themes, category rail, search, sort, block favorites, undo/redo, stage fullscreen, autosave, project dashboard, private studios, descriptions, project favorites and duplication, four starter templates, sensors, lists, broadcasts, advanced math/text, Neon-backed accounts and private storage.
 
 ## Start
+Node.js 20+. Run `npm install`, copy `.env.example` to `.env`, set `DATABASE_URL` using Neon project Scratch Remake (database scratch), then `npm start`. Open http://localhost:3000. Never commit the database URL. Use HTTPS and NODE_ENV=production in production. Existing Neon database already received migrations/002_studios.sql. New databases use schema.sql. Local editing works without database credentials. Run `npm test` for catalog checks.
 
-Requires Node.js 20+. Run `npm install`, copy `.env.example` to `.env`, then `npm start` and visit http://localhost:3000. Local editing and export work without credentials. For cloud accounts, set `DATABASE_URL` to the connection string from Neon project `Scratch Remake` (database `scratch`); do not commit it. The schema has already been created there. For a different database, apply `schema.sql` first. Set `NODE_ENV=production` behind HTTPS. Run `npm test` for catalog checks.
-
-Features: drag-and-drop block editor, search/category filter/sort/pagination, multiple sprites on a canvas stage, event scripts, loops, variables, pen, tones, project JSON export/import, device save and private cloud saves. Passwords use salted scrypt, session tokens are hashed in Postgres, and project queries enforce ownership. Not a complete Scratch 3 clone: no SB3 compatibility, costume painting, broadcast/clone support, public sharing, or per-sprite workspaces yet. Browser and deployed integration tests still required.
+## Limitations
+Not full Scratch compatibility: SB3 import, costume drawing, per-sprite scripts, public sharing and collaboration are not implemented. Syntax and catalog validation performed; browser and deployed integration testing still required.
