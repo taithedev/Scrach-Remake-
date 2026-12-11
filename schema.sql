@@ -12,3 +12,7 @@ CREATE TABLE IF NOT EXISTS studios (id uuid PRIMARY KEY DEFAULT gen_random_uuid(
 CREATE UNIQUE INDEX IF NOT EXISTS projects_id_owner ON projects(id,account_id);
 CREATE TABLE IF NOT EXISTS studio_projects (studio_id uuid NOT NULL, project_id uuid NOT NULL, account_id uuid NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(studio_id,project_id), FOREIGN KEY(studio_id,account_id) REFERENCES studios(id,account_id) ON DELETE CASCADE, FOREIGN KEY(project_id,account_id) REFERENCES projects(id,account_id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS studios_owner ON studios(account_id,created_at DESC);
+
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'member' CHECK (role IN ('member','owner'));
+CREATE TABLE IF NOT EXISTS studio_config (key text PRIMARY KEY, value text NOT NULL CHECK (length(value)<=500));
+INSERT INTO studio_config(key,value) VALUES ('announcement','') ON CONFLICT DO NOTHING;

@@ -37,7 +37,7 @@ async function session(res,id){
 async function account(req){
  const token=cookie(req)
  if(!/^[a-f0-9]{64}$/.test(token))return null
- const [a]=await sql`SELECT a.id,a.username,a.theme FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=${hash(token)} AND s.expires_at>now()`
+ const [a]=await sql`SELECT a.id,a.username,a.theme,a.role FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=${hash(token)} AND s.expires_at>now()`
  return a||null
 }
 const auth=route(async(req,res,next)=>{req.account=await account(req);if(!req.account)return res.status(401).json({error:'Sign in first'});next()})
@@ -58,16 +58,16 @@ app.post('/api/login',authLimit,route(async(req,res)=>{
  const {username,password}=req.body||{}
  if(!valid(username,password))return res.status(400).json({error:'Invalid credentials'})
  if(!await attempt(username))return res.status(429).json({error:'Try later'})
- const [a]=await sql`SELECT id,username,password_hash FROM accounts WHERE lower(username)=lower(${username})`
+ const [a]=await sql`SELECT id,username,password_hash,theme,role FROM accounts WHERE lower(username)=lower(${username})`
  const ok=await verify(password,a?.password_hash||'00000000000000000000000000000000:'+ '00'.repeat(64))
  if(!a||!ok)return res.status(401).json({error:'Invalid credentials'})
  await sql`DELETE FROM auth_limits WHERE key=${hash(username.toLowerCase())}`
- await session(res,a.id);res.json({id:a.id,username:a.username})
+ await session(res,a.id);res.json({id:a.id,username:a.username,theme:a.theme,role:a.role})
 }))
 app.get('/api/me',auth,(req,res)=>res.json(req.account))
 app.post('/api/logout',route(async(req,res)=>{const token=cookie(req);if(token)await sql`DELETE FROM sessions WHERE token_hash=${hash(token)}`;res.clearCookie('scratch_session',{httpOnly:true,secure:production,sameSite:'strict',path:'/'});res.json({ok:true})}))
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-app.get('/api/projects',auth,route(async(req,res)=>{res.json(await sql`SELECT id,title,description,favorite,updated_at FROM projects WHERE account_id=${req.account.id} ORDER BY updated_at DESC LIMIT 100`)}))
+app.get('/api/projects',auth,route(async(req,res)=>{res.json(await sql`SELECT id,title,description,favorite,updated_at FROM projects WHERE account_id=${req.account.id} ORDER BY updated_at DESC LIMIT ${req.account.role==='owner'?500:100}`)}))
 app.get('/api/projects/:id',auth,route(async(req,res)=>{
  if(!uuid.test(req.params.id))return res.sendStatus(400)
  const [p]=await sql`SELECT id,title,description,favorite,data FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id}`
@@ -77,7 +77,7 @@ app.post('/api/projects',auth,route(async(req,res)=>{
  const {id,title,data}=req.body||{}
  if(typeof title!=='string'||!title.trim()||title.length>100||!data||typeof data!=='object'||Array.isArray(data)||(id!=null&&!uuid.test(id)))return res.status(400).json({error:'Invalid project'})
  const json=JSON.stringify(data)
- const [p]=id?await sql`UPDATE projects SET title=${title.trim()},data=${json}::jsonb,updated_at=now() WHERE id=${id} AND account_id=${req.account.id} RETURNING id,title`:await sql`INSERT INTO projects(account_id,title,data) SELECT ${req.account.id},${title.trim()},${json}::jsonb WHERE (SELECT count(*) FROM projects WHERE account_id=${req.account.id})<100 RETURNING id,title`
+ const [p]=id?await sql`UPDATE projects SET title=${title.trim()},data=${json}::jsonb,updated_at=now() WHERE id=${id} AND account_id=${req.account.id} RETURNING id,title`:await sql`INSERT INTO projects(account_id,title,data) SELECT ${req.account.id},${title.trim()},${json}::jsonb WHERE (SELECT count(*) FROM projects WHERE account_id=${req.account.id})<${req.account.role==='owner'?500:100} RETURNING id,title`
  if(!p)return res.status(id?404:409).json({error:id?'Project not found':'Project limit reached'});res.json(p)
 }))
 app.delete('/api/projects/:id',auth,route(async(req,res)=>{if(!uuid.test(req.params.id))return res.sendStatus(400);const [p]=await sql`DELETE FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id} RETURNING id`;if(!p)return res.sendStatus(404);res.json({ok:true})}))
@@ -97,18 +97,18 @@ app.patch('/api/projects/:id',auth,route(async(req,res)=>{
 }))
 app.post('/api/projects/:id/duplicate',auth,route(async(req,res)=>{
  if(!uuid.test(req.params.id))return res.status(400).json({error:'Invalid project'})
- const [p]=await sql`INSERT INTO projects(account_id,title,data,description) SELECT account_id,left(title,93)||' (copy)',data,description FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id} AND (SELECT count(*) FROM projects WHERE account_id=${req.account.id})<100 RETURNING id,title`
+ const [p]=await sql`INSERT INTO projects(account_id,title,data,description) SELECT account_id,left(title,93)||' (copy)',data,description FROM projects WHERE id=${req.params.id} AND account_id=${req.account.id} AND (SELECT count(*) FROM projects WHERE account_id=${req.account.id})<${req.account.role==='owner'?500:100} RETURNING id,title`
  if(!p)return res.status(409).json({error:'Project unavailable or storage limit reached'})
  res.json(p)
 }))
 app.get('/api/studios',auth,route(async(req,res)=>{
- res.json(await sql`SELECT s.id,s.title,s.description,s.created_at,count(sp.project_id)::int AS project_count FROM studios s LEFT JOIN studio_projects sp ON sp.studio_id=s.id WHERE s.account_id=${req.account.id} GROUP BY s.id ORDER BY s.created_at DESC LIMIT 100`)
+ res.json(await sql`SELECT s.id,s.title,s.description,s.created_at,count(sp.project_id)::int AS project_count FROM studios s LEFT JOIN studio_projects sp ON sp.studio_id=s.id WHERE s.account_id=${req.account.id} GROUP BY s.id ORDER BY s.created_at DESC LIMIT ${req.account.role==='owner'?200:50}`)
 }))
 const validStudio=(t,d)=>typeof t==='string'&&t.trim().length>0&&t.length<=80&&typeof d==='string'&&d.length<=500
 app.post('/api/studios',auth,route(async(req,res)=>{
  const {title,description=''}=req.body||{}
  if(!validStudio(title,description))return res.status(400).json({error:'Invalid studio details'})
- const [s]=await sql`INSERT INTO studios(account_id,title,description) SELECT ${req.account.id},${title.trim()},${description} WHERE (SELECT count(*) FROM studios WHERE account_id=${req.account.id})<50 RETURNING id,title,description`
+ const [s]=await sql`INSERT INTO studios(account_id,title,description) SELECT ${req.account.id},${title.trim()},${description} WHERE (SELECT count(*) FROM studios WHERE account_id=${req.account.id})<${req.account.role==='owner'?200:50} RETURNING id,title,description`
  if(!s)return res.status(409).json({error:'Studio limit reached'})
  res.status(201).json(s)
 }))
@@ -145,6 +145,21 @@ app.delete('/api/studios/:id',auth,route(async(req,res)=>{
  const [s]=await sql`DELETE FROM studios WHERE id=${req.params.id} AND account_id=${req.account.id} RETURNING id`
  if(!s)return res.status(404).json({error:'Studio not found'})
  res.json({ok:true})
+}))
+
+
+app.get('/editor',(req,res)=>res.sendFile(path.join(__dirname,'public','editor.html')))
+app.get('/api/announcement',route(async(req,res)=>{const [a]=await sql`SELECT value FROM studio_config WHERE key='announcement'`;res.json({announcement:a?.value||''})}))
+function owner(req,res,next){if(req.account.role!=='owner')return res.status(403).json({error:'Owner only'});next()}
+app.get('/api/owner/stats',auth,owner,route(async(req,res)=>{
+ const [stats]=await sql`SELECT (SELECT count(*)::int FROM accounts) AS accounts,(SELECT count(*)::int FROM projects) AS projects,(SELECT count(*)::int FROM studios) AS studios,(SELECT count(*)::int FROM sessions WHERE expires_at>now()) AS active_sessions`
+ res.json({...stats,project_limit:500,studio_limit:200})
+}))
+app.patch('/api/owner/announcement',auth,owner,route(async(req,res)=>{
+ const {announcement}=req.body||{}
+ if(typeof announcement!=='string'||announcement.length>500)return res.status(400).json({error:'Maximum 500 characters'})
+ await sql`INSERT INTO studio_config(key,value) VALUES ('announcement',${announcement.trim()}) ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+ res.json({announcement:announcement.trim()})
 }))
 
 app.use((err,req,res,next)=>{console.error(err.code||err.name);res.status(err.status===413?413:500).json({error:'Request failed'})})
