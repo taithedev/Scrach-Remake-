@@ -1,4 +1,4 @@
-# Scrach Studio V3
+# Scrach Studio V3.1
 
 Independent Scratch-inspired editor. Exactly 5,000 catalog entries: 159 general programming blocks, 2931 preset reporter variants, 1910 directional conversion blocks. Presets and conversions are not 5,000 distinct programming mechanics. The default Core filter hides the extension variants.
 
@@ -10,3 +10,5 @@ Register first. Verify the intended account UUID privately in the Neon accounts 
 
 ## Features
 Separate landing page, redesigned navigation, six themes, recent projects, private studios, searchable core and extension blocks, lists/sensors/geometry/colors/logic, broadcast, templates, local autosave, cloud storage and JSON export/import. No public profiles, collaboration or Scratch SB3 compatibility; browser and deployed integration tests remain required.
+
+V3.1 replaces the promotional homepage with a compact project dashboard, direct template and studio links, a vertical block category rail, and consistent flat controls across the six themes. Light is the default for new local sessions. Existing saved preferences remain unchanged.

@@ -1,11 +1,11 @@
 'use strict'
 const themeNames=['midnight','light','oled','ocean','violet','forest']
-function applyTheme(theme,save=true){if(!themeNames.includes(theme))theme='midnight';document.documentElement.dataset.theme=theme;$('theme').value=theme;try{localStorage.setItem('scrach-theme',theme)}catch{}if(save&&user)api('preferences','PATCH',{theme}).catch(e=>status(e.message))}
-try{applyTheme(localStorage.getItem('scrach-theme')||'midnight',false)}catch{applyTheme('midnight',false)}
+function applyTheme(theme,save=true){if(!themeNames.includes(theme))theme='light';document.documentElement.dataset.theme=theme;$('theme').value=theme;try{localStorage.setItem('scrach-theme',theme)}catch{}if(save&&user)api('preferences','PATCH',{theme}).catch(e=>status(e.message))}
+try{applyTheme(localStorage.getItem('scrach-theme')||'light',false)}catch{applyTheme('light',false)}
 $('theme').onchange=()=>applyTheme($('theme').value)
 api('me').then(a=>{if(a.theme)applyTheme(a.theme,false)}).catch(()=>{})
 const categoryRail=$('categoryRail')
-function renderRail(){categoryRail.replaceChildren();for(const name of ['Core','All','Favorites','Events','Motion','Looks','Control','Sensors','Variables','Lists','Math','Advanced','Geometry','Logic','Text','Colors','Sound','Pen','Presets','Extensions']){const b=document.createElement('button');b.textContent=name;b.className=$('category').value===name?'active':'';b.onclick=()=>{$('category').value=name;page=0;filter();renderRail()};categoryRail.append(b)}}
+function renderRail(){categoryRail.replaceChildren();for(const name of ['Core','All','Favorites','Events','Motion','Looks','Control','Sensors','Variables','Lists','Math','Advanced','Geometry','Logic','Text','Colors','Sound','Pen','Presets','Extensions']){const b=document.createElement('button');const dot=document.createElement('span');dot.className='catDot';dot.dataset.group=name;b.append(dot,document.createTextNode(name));b.className=$('category').value===name?'active':'';b.onclick=()=>{$('category').value=name;page=0;filter();renderRail()};categoryRail.append(b)}}
 $('category').addEventListener('change',renderRail);renderRail()
 $('undo').onclick=()=>ws.undo(false);$('redo').onclick=()=>ws.undo(true)
 $('favBlock').onclick=()=>{const b=Blockly.getSelected();if(!b||!all.some(x=>x.id===b.type)){status('Select a block first');return}if(favorites.has(b.type))favorites.delete(b.type);else favorites.add(b.type);localStorage.setItem('scrach-block-favorites',JSON.stringify([...favorites]));status(favorites.has(b.type)?'Block favorited':'Block removed');if($('category').value==='Favorites')filter()}
@@ -19,10 +19,10 @@ const shadow=(type,VALUE)=>({shadow:{type,fields:{VALUE}}})
 const block=(type,inputs={},fields={})=>({type,inputs,fields})
 function chain(...blocks){for(let i=0;i<blocks.length-1;i++)blocks[i].next={block:blocks[i+1]};return blocks[0]}
 const templates=[
- {title:'Hello world',description:'Say hello when the flag is clicked.',art:'Hi',build:()=>[chain(block('flag'),block('say',{N:shadow('text','Hello world!')}))]},
- {title:'Draw a square',description:'Learn repeat loops and pen drawing.',art:'□',build:()=>[chain(block('flag'),block('penDown'),block('repeat',{N:shadow('num',4),DO:{block:chain(block('move',{N:shadow('num',80)}),block('turn',{N:shadow('num',90)}))}}))]},
- {title:'Arrow controls',description:'Move a sprite with arrow keys.',art:'↔',build:()=>[['arrowleft','changex',-10],['arrowright','changex',10],['arrowup','changey',10],['arrowdown','changey',-10]].map(([KEY,type,v])=>chain(block('key',{},{KEY}),block(type,{N:shadow('num',v)})))},
- {title:'Score counter',description:'Press space to increase the score.',art:'01',build:()=>[chain(block('flag'),block('setvar',{N:shadow('num',0)},{VAR:'score'})),chain(block('key',{},{KEY:'space'}),block('changevar',{N:shadow('num',1)},{VAR:'score'}))]}
+ {id:'hello',title:'Hello world',description:'Say hello when the flag is clicked.',art:'Hi',build:()=>[chain(block('flag'),block('say',{N:shadow('text','Hello world!')}))]},
+ {id:'square',title:'Draw a square',description:'Learn repeat loops and pen drawing.',art:'□',build:()=>[chain(block('flag'),block('penDown'),block('repeat',{N:shadow('num',4),DO:{block:chain(block('move',{N:shadow('num',80)}),block('turn',{N:shadow('num',90)}))}}))]},
+ {id:'arrows',title:'Arrow controls',description:'Move a sprite with arrow keys.',art:'↔',build:()=>[['arrowleft','changex',-10],['arrowright','changex',10],['arrowup','changey',10],['arrowdown','changey',-10]].map(([KEY,type,v])=>chain(block('key',{},{KEY}),block(type,{N:shadow('num',v)})))},
+ {id:'score',title:'Score counter',description:'Press space to increase the score.',art:'01',build:()=>[chain(block('flag'),block('setvar',{N:shadow('num',0)},{VAR:'score'})),chain(block('key',{},{KEY:'space'}),block('changevar',{N:shadow('num',1)},{VAR:'score'}))]}
 ]
 let view='home',activeStudio=null,projectRows=[],studioRows=[],studioData=null,requestNo=0,detailCallback=null
 const content=$('dashContent'),message=$('dashMessage')
@@ -31,7 +31,7 @@ function btn(text,fn,cls){const b=el('button',text,cls);b.onclick=async()=>{try{
 function grid(){const g=el('div',undefined,'dashgrid');content.append(g);return g}
 function empty(text){content.append(el('p',text,'empty'))}
 function filtered(rows){let r=rows.filter(x=>(x.title+' '+(x.description||'')).toLowerCase().includes($('dashSearch').value.toLowerCase().trim()));const sort=$('dashSort').value;if(sort==='favorites')r=r.filter(x=>x.favorite);if(sort==='az'||sort==='za')r.sort((a,b)=>a.title.localeCompare(b.title)*(sort==='az'?1:-1));else r.sort((a,b)=>String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||'')));return r}
-function card(g,title,desc,art,tag){const c=el('article',undefined,'dashcard');c.append(el('div',art,'dashart'),el('span',tag,'tag'),el('h3',title),el('p',desc||''));const a=el('div',undefined,'cardactions');c.append(a);g.append(c);return a}
+function card(g,title,desc,art,tag){const c=el('article',undefined,'dashcard');const copy=el('div',undefined,'dashcopy');copy.append(el('h3',title),el('p',desc||''),el('span',tag,'tag'));c.append(el('div',art,'dashart'),copy);const a=el('div',undefined,'cardactions');c.append(a);g.append(c);return a}
 function details(kind,row,onSave){$('detailTitle').textContent=kind;$('detailName').value=row.title||'';$('detailName').maxLength=kind.includes('studio')?80:100;$('detailDesc').value=row.description||'';$('detailFavorite').checked=!!row.favorite;$('favoriteLabel').hidden=kind.includes('studio');$('detailError').textContent='';detailCallback=onSave;$('details').showModal()}
 $('detailsForm').onsubmit=async e=>{e.preventDefault();try{await detailCallback({title:$('detailName').value.trim(),description:$('detailDesc').value,favorite:$('detailFavorite').checked});$('details').close();await refresh()}catch(e){$('detailError').textContent=e.message}}
 async function refresh(){const seq=++requestNo;message.textContent='';if(user){try{const [p,s]=await Promise.all([api('projects'),api('studios')]);if(seq!==requestNo)return;projectRows=p;studioRows=s;if(activeStudio){const d=await api('studios/'+activeStudio);if(seq!==requestNo)return;studioData=d}}catch(e){if(seq!==requestNo)return;message.textContent=e.message}}else{projectRows=[];studioRows=[];studioData=null}renderDash()}
@@ -64,3 +64,11 @@ $('ownerForm').onsubmit=async e=>{e.preventDefault();try{await api('owner/announ
 const initial=new URLSearchParams(location.search).get('view');if(['projects','studios','templates'].includes(initial)){api('me').then(a=>{user=a;accountUI();show(initial)}).catch(()=>show(initial))}
 
 const initialProject=new URLSearchParams(location.search).get('project');if(initialProject&&/^[0-9a-f-]{36}$/i.test(initialProject))api('me').then(async a=>{user=a;accountUI();const p=await api('projects/'+initialProject);load(p.data);cloudId=p.id;$('title').value=p.title;local();status('Opened '+p.title)}).catch(e=>status(e.message))
+
+const directParams=new URLSearchParams(location.search)
+if(directParams.get('view')==='account')$('auth').showModal()
+if(directParams.get('new')==='1')$('new').click()
+const templateId=directParams.get('template')
+if(templateId){const t=templates.find(x=>x.id===templateId);if(t&&confirm('Open '+t.title+'? Save your current work first if needed.')){const blocks=t.build().map((b,i)=>({...b,x:45+(i%2)*320,y:40+Math.floor(i/2)*180}));load({version:1,workspace:{blocks:{languageVersion:0,blocks}},sprites:[cleanSprite()],selected:0,backdrop:'#ffffff'});cloudId=null;$('title').value=t.title;local()}}
+const studioId=directParams.get('studio')
+if(studioId&&/^[0-9a-f-]{36}$/i.test(studioId))api('me').then(async a=>{user=a;accountUI();await show('studios');const d=await api('studios/'+studioId);activeStudio=studioId;studioData=d;renderDash()}).catch(()=>{$('auth').showModal()})
