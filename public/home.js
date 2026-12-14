@@ -4,6 +4,16 @@ const themes=['midnight','light','oled','ocean','violet','forest']
 const theme=$('homeTheme')
 function setTheme(t){if(!themes.includes(t))t='light';theme.value=t;document.documentElement.dataset.theme=t;try{localStorage.setItem('scrach-theme',t)}catch{}}
 let signedIn=false
+function showLocalDraft(){
+  try{
+    const draft=JSON.parse(localStorage.getItem('scrach-draft'));
+    if(!draft||typeof draft.data!=='object'||draft.data===null)return;
+    const title=typeof draft.title==='string'?draft.title.trim():'';
+    $('draftTitle').textContent=title||'Untitled project';
+    $('localDraft').hidden=false;
+  }catch{}
+}
+showLocalDraft()
 try{setTheme(localStorage.getItem('scrach-theme')||'light')}catch{setTheme('light')}
 theme.onchange=()=>{setTheme(theme.value);if(signedIn)fetch('/api/preferences',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:theme.value})}).catch(()=>{})}
 async function get(path){const r=await fetch('/api/'+path);if(!r.ok)throw Object.assign(Error('Unavailable'),{status:r.status});return r.json()}
