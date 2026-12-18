@@ -115,18 +115,35 @@ canvas.addEventListener('pointerdown',()=>mouse.down=true);window.addEventListen
 $('reset').onclick=()=>{stop();lists=Object.create(null);sprites=sprites.map(s=>({...cleanSprite(s.name),shape:s.shape,color:s.color}));variables=Object.create(null);lists=Object.create(null);pen.clearRect(0,0,480,360);spriteUI()}
 function snapshot(){return{version:1,workspace:Blockly.serialization.workspaces.save(ws),sprites,selected,backdrop:$('backdrop').value}}
 function load(data){if(!data||data.version!==1||!data.workspace)throw Error('Unsupported project');stop();Blockly.serialization.workspaces.load(data.workspace,ws);sprites=Array.isArray(data.sprites)?data.sprites.slice(0,32).map(s=>({...cleanSprite(String(s.name||'Sprite').slice(0,40)),shape:['cat','circle','square','triangle'].includes(s.shape)?s.shape:'cat',x:clamp(s.x,-240,240),y:clamp(s.y,-180,180),dir:n(s.dir),size:clamp(s.size,5,400),color:safeColor(s.color),visible:s.visible!==false})):[];if(!sprites.length)sprites=[cleanSprite()];selected=Math.floor(clamp(data.selected,0,sprites.length-1));$('backdrop').value=safeColor(data.backdrop);variables=Object.create(null);lists=Object.create(null);pen.clearRect(0,0,480,360);spriteUI()}
+let projectEpoch=0;
+function switchCloudProject(id=null){projectEpoch++;cloudId=id;}
 function local(){localStorage.setItem('scrach-draft',JSON.stringify({title:$('title').value,data:snapshot()}))}
 function status(s){$('status').textContent=s}
 async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body||{})});const data=await r.json().catch(()=>({error:'Request failed'}));if(!r.ok)throw Error(data.error||'Request failed');return data}
-$('new').onclick=()=>{if(!confirm('Start a new project? Export or save first if needed.'))return;stop();ws.clear();sprites=[cleanSprite()];selected=0;variables=Object.create(null);lists=Object.create(null);cloudId=null;$('title').value='Untitled project';$('backdrop').value='#ffffff';pen.clearRect(0,0,480,360);spriteUI()}
-$('save').onclick=async()=>{try{local();if(user){const p=await api('projects','POST',{id:cloudId,title:$('title').value.trim()||'Untitled project',data:snapshot()});cloudId=p.id;status('Saved to Neon and device')}else status('Saved locally. Sign in for cloud saving.')}catch(e){status(e.message)}}
+$('new').onclick=()=>{if(!confirm('Start a new project? Export or save first if needed.'))return;stop();ws.clear();sprites=[cleanSprite()];selected=0;variables=Object.create(null);lists=Object.create(null);switchCloudProject();$('title').value='Untitled project';$('backdrop').value='#ffffff';pen.clearRect(0,0,480,360);spriteUI()}
+$('save').onclick=async()=>{
+ const button=$('save');
+ if(button.disabled)return;
+ button.disabled=true;
+ const epoch=projectEpoch;
+ try{
+  local();
+  if(user){
+   const p=await api('projects','POST',{id:cloudId,title:$('title').value.trim()||'Untitled project',data:snapshot()});
+   if(epoch!==projectEpoch)return;
+   cloudId=p.id;
+   status('Saved to Neon and device');
+  }else status('Saved locally. Sign in for cloud saving.');
+ }catch(e){if(epoch===projectEpoch)status(e.message);}
+ finally{button.disabled=false;}
+};
 $('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({title:$('title').value,data:snapshot()},null,2)],{type:'application/json'}));a.download='scrach-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('import').onchange=async e=>{try{const file=e.target.files[0];if(!file||file.size>2e6)throw Error('File too large');const p=JSON.parse(await file.text());load(p.data);cloudId=null;$('title').value=String(p.title||'Imported project').slice(0,100);status('Imported')}catch(err){status(err.message)}e.target.value=''}
 $('account').onclick=()=>$('auth').showModal()
 function accountUI(){$('account').textContent=user?(user.role==='owner'?'★ ':'')+user.username:'Account';if(user?.theme&&typeof applyTheme==='function')applyTheme(user.theme,false);if($('ownerNav'))$('ownerNav').hidden=user?.role!=='owner';$('authMessage').textContent=user?'Signed in as '+user.username:'Sign in to save projects online.'}
-$('authForm').onsubmit=async e=>{e.preventDefault();try{user=await api(e.submitter?.value||'login','POST',{username:$('username').value,password:$('password').value});cloudId=null;$('password').value='';accountUI();$('auth').close()}catch(err){$('authMessage').textContent=err.message}}
-$('logout').onclick=async()=>{try{await api('logout','POST');user=null;cloudId=null;accountUI();$('auth').close()}catch(e){$('authMessage').textContent=e.message}}
-$('library').onclick=async()=>{if(!user){$('auth').showModal();return}const list=$('projectList');list.textContent='Loading…';$('projects').showModal();try{const rows=await api('projects');list.replaceChildren();if(!rows.length)list.textContent='No saved projects';for(const p of rows){const row=document.createElement('div');row.className='projectrow';const b=document.createElement('button');b.textContent=p.title;b.onclick=async()=>{try{const project=await api('projects/'+p.id);load(project.data);cloudId=p.id;$('title').value=p.title;$('projects').close()}catch(e){status(e.message)}};const del=document.createElement('button');del.textContent='Delete';del.onclick=async()=>{if(confirm('Delete this cloud project?'))try{await api('projects/'+p.id,'DELETE');if(cloudId===p.id)cloudId=null;row.remove()}catch(e){status(e.message)}};row.append(b,del);list.append(row)}}catch(e){list.textContent=e.message}}
+$('authForm').onsubmit=async e=>{e.preventDefault();try{user=await api(e.submitter?.value||'login','POST',{username:$('username').value,password:$('password').value});switchCloudProject();$('password').value='';accountUI();$('auth').close()}catch(err){$('authMessage').textContent=err.message}}
+$('logout').onclick=async()=>{try{await api('logout','POST');user=null;switchCloudProject();accountUI();$('auth').close()}catch(e){$('authMessage').textContent=e.message}}
+$('library').onclick=async()=>{if(!user){$('auth').showModal();return}const list=$('projectList');list.textContent='Loading…';$('projects').showModal();try{const rows=await api('projects');list.replaceChildren();if(!rows.length)list.textContent='No saved projects';for(const p of rows){const row=document.createElement('div');row.className='projectrow';const b=document.createElement('button');b.textContent=p.title;b.onclick=async()=>{try{const project=await api('projects/'+p.id);load(project.data);switchCloudProject(p.id);$('title').value=p.title;$('projects').close()}catch(e){status(e.message)}};const del=document.createElement('button');del.textContent='Delete';del.onclick=async()=>{if(confirm('Delete this cloud project?'))try{await api('projects/'+p.id,'DELETE');if(cloudId===p.id)switchCloudProject();row.remove()}catch(e){status(e.message)}};row.append(b,del);list.append(row)}}catch(e){list.textContent=e.message}}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close())
 try{const p=JSON.parse(localStorage.getItem('scrach-draft'));if(p){load(p.data);$('title').value=p.title}}catch{}
 api('me').then(a=>{user=a;accountUI()}).catch(()=>{})
