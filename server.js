@@ -19,7 +19,15 @@ app.use(express.static(path.join(__dirname,'public')))
 app.use('/api', (req,res,next)=>{
  if(!sql)return res.status(503).json({error:'Cloud storage not configured. Local editor still works.'})
  if(!['GET','HEAD'].includes(req.method)){
-  if(req.get('sec-fetch-site')==='cross-site'||(req.get('origin')&&new URL(req.get('origin')).host!==req.get('host')))return res.status(403).json({error:'Cross-origin write denied'})
+  const origin=req.get('origin')
+  // Browser sandboxed frames can send Origin: null; malformed origins must
+  // fail closed with a useful 403 rather than an unhandled URL parsing error.
+  let originAllowed=true
+  if(origin!==undefined){
+   try{const parsed=new URL(origin);originAllowed=['https:','http:'].includes(parsed.protocol)&&parsed.origin===origin&&parsed.host===req.get('host')}
+   catch{originAllowed=false}
+  }
+  if(req.get('sec-fetch-site')==='cross-site'||!originAllowed)return res.status(403).json({error:'Cross-origin write denied'})
   if(!req.is('application/json'))return res.status(415).json({error:'JSON required'})
  }
  next()
@@ -162,5 +170,11 @@ app.patch('/api/owner/announcement',auth,owner,route(async(req,res)=>{
  res.json({announcement:announcement.trim()})
 }))
 
-app.use((err,req,res,next)=>{console.error(err.code||err.name);res.status(err.status===413?413:500).json({error:'Request failed'})})
+app.use((err,req,res,next)=>{
+ if(res.headersSent)return next(err)
+ if(err.type==='entity.parse.failed')return res.status(400).json({error:'Invalid JSON'})
+ if(err.status===413)return res.status(413).json({error:'Request is too large'})
+ console.error(err.code||err.name)
+ res.status(500).json({error:'Request failed'})
+})
 app.listen(process.env.PORT||3000,()=>console.log('Scrach Remake is running'))
